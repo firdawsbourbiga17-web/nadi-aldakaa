@@ -13,11 +13,13 @@ void main() => runApp(const NadiAlDakaaApp());
 
 class GameState extends ChangeNotifier {
   int coins = 30;
+  int mathProgress = 1;
   final Set<String> claimedLevels = {};
 
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
     coins = p.getInt('coins') ?? 30;
+    mathProgress = p.getInt('mathProgress') ?? 1;
     claimedLevels
       ..clear()
       ..addAll(p.getStringList('claimed') ?? []);
@@ -35,13 +37,18 @@ class GameState extends ChangeNotifier {
     return true;
   }
 
-  Future<bool> spendCoins(int amount) async {
-    if (coins < amount) return false;
-    coins -= amount;
+  Future<void> advanceMathAndReward(bool correct) async {
+    final key = 'math_$mathProgress';
+    if (correct && !claimedLevels.contains(key)) {
+      claimedLevels.add(key);
+      coins += 5;
+    }
+    mathProgress++;
     final p = await SharedPreferences.getInstance();
     await p.setInt('coins', coins);
+    await p.setInt('mathProgress', mathProgress);
+    await p.setStringList('claimed', claimedLevels.toList());
     notifyListeners();
-    return true;
   }
 
   Future<void> addAdCoins(int amount) async {
@@ -118,7 +125,7 @@ class HubScreen extends StatelessWidget {
       ('الكلمات الضائعة', '🔎', () => WordSearchGame(state: state)),
       ('سودوكو الكبار 9×9', '🧩', () => Sudoku9x9Game(state: state)),
       ('الحساب السريع', '⚡', () => QuickMathGame(state: state)),
-      ('ثقافة عامة', '❓', () => TriviaGame(state: state)),
+      ('ثقافة عامة', '❓', () => WordGuessGame(state: state)),
       ('لعبة الذاكرة', '🃏', () => MemoryGame(state: state)),
       ('تحدي 2048', '🔢', () => Game2048(state: state)),
       ('عجلة الحروف', '🎡', () => WordWheelGame(state: state)),
@@ -342,27 +349,30 @@ class _SlidingPuzzleGameState extends State<SlidingPuzzleGame> {
       title: 'ترتيب الأرقام - م$level',
       seconds: seconds,
       child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 320),
-          child: GridView.builder(
-            shrinkWrap: true,
-            itemCount: 9,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 8, mainAxisSpacing: 8),
-            itemBuilder: (_, i) {
-              final v = tiles[i];
-              return GestureDetector(
-                onTap: () => _tap(i),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: v == 0 ? kBg : (finished ? kGreen : kCard),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: v == 0 ? Colors.white10 : kGold),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 340),
+            child: GridView.builder(
+              shrinkWrap: true,
+              itemCount: 9,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 8, mainAxisSpacing: 8),
+              itemBuilder: (_, i) {
+                final v = tiles[i];
+                return GestureDetector(
+                  onTap: () => _tap(i),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: v == 0 ? kBg : (finished ? kGreen : kCard),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: v == 0 ? Colors.white10 : kGold),
+                    ),
+                    alignment: Alignment.center,
+                    child: v == 0 ? null : Text('$v', style: const TextStyle(fontSize: 30, fontWeight: FontWeight.bold)),
                   ),
-                  alignment: Alignment.center,
-                  child: v == 0 ? null : Text('$v', style: const TextStyle(fontSize: 30, fontWeight: FontWeight.bold)),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -370,7 +380,7 @@ class _SlidingPuzzleGameState extends State<SlidingPuzzleGame> {
   }
 }
 
-// 2. Word Guess (instant lock + auto next + 5 coins)
+// 2. Word Guess / Trivia (instant lock + auto next + 5 coins)
 class WordGuessGame extends StatefulWidget {
   final GameState state;
   const WordGuessGame({super.key, required this.state});
@@ -383,8 +393,13 @@ class _WordGuessGameState extends State<WordGuessGame> {
     ('جرم سماوي يضيء الليل', 'قمر', ['شمس', 'قمر', 'زحل', 'نجم']),
     ('العاصمة الإدارية للمغرب', 'الرباط', ['فاس', 'مراكش', 'الرباط', 'طنجة']),
     ('يلقب بسفينة الصحراء', 'جمل', ['حصان', 'جمل', 'فهد', 'صقر']),
+    ('أكبر قارات العالم مساحة', 'آسيا', ['أفريقيا', 'آسيا', 'أوروبا', 'أمريكا']),
     ('أقدم جامعة في العالم بفاس', 'القرويين', ['القرويين', 'الأزهر', 'الزيتونة', 'قرطبة']),
     ('مؤسس علم الجبر', 'الخوارزمي', ['ابن سينا', 'الإدريسي', 'الخوارزمي', 'ابن بطوطة']),
+    ('مدينة مغربية تلقب بالحمراء', 'مراكش', ['فاس', 'أكادير', 'مراكش', 'وجدة']),
+    ('أطول نهر في أفريقيا', 'النيل', ['دجلة', 'النيل', 'سبو', 'الأمازون']),
+    ('معدن سائل في درجة حرارة الغرفة', 'الزئبق', ['الحديد', 'الزئبق', 'الذهب', 'النحاس']),
+    ('المدينة المغربية الزرقاء', 'شفشاون', ['شفشاون', 'تطوان', 'الصويرة', 'تازة']),
   ];
   int idx = 0;
   bool locked = false;
@@ -406,7 +421,7 @@ class _WordGuessGameState extends State<WordGuessGame> {
       locked = true;
       await widget.state.claimReward('wguess_$idx', 5);
       setState(() => msg = 'صحيح! +5 🪙');
-      await Future.delayed(const Duration(milliseconds: 700));
+      await Future.delayed(const Duration(milliseconds: 650));
       if (!mounted) return;
       if (idx + 1 < qs.length) {
         setState(() { idx++; locked = false; msg = ''; });
@@ -463,7 +478,7 @@ class _WordGuessGameState extends State<WordGuessGame> {
   }
 }
 
-// 3. Quick Math with countdown timer & -5 score penalty
+// 3. Quick Math — saves progress & adds +5 coins immediately to shared balance
 class QuickMathGame extends StatefulWidget {
   final GameState state;
   const QuickMathGame({super.key, required this.state});
@@ -474,8 +489,9 @@ class QuickMathGame extends StatefulWidget {
 class _QuickMathGameState extends State<QuickMathGame> {
   final rnd = Random();
   int score = 0;
-  int qNum = 1;
+  int earnedSession = 0;
   int timeLeft = 10;
+  String feedback = '';
   late String expr;
   late int answer;
   late List<int> options;
@@ -490,24 +506,31 @@ class _QuickMathGameState extends State<QuickMathGame> {
       if (timeLeft > 1) {
         setState(() => timeLeft--);
       } else {
-        setState(() { score -= 5; qNum++; });
+        score -= 5;
+        feedback = 'انتهى الوقت! -5 نقاط';
+        widget.state.advanceMathAndReward(false);
         _nextQ();
       }
     });
   }
 
   void _nextQ() {
-    final a = 5 + rnd.nextInt(15 + qNum * 2);
+    final qNum = widget.state.mathProgress;
+    final a = 5 + rnd.nextInt(15 + min(40, qNum * 2));
     final b = 2 + rnd.nextInt(12);
     final op = qNum > 5 ? '×' : (rnd.nextBool() ? '+' : '-');
     if (op == '+') {
       answer = a + b;
+      expr = '$a + $b';
     } else if (op == '-') {
       answer = a - b;
+      expr = '$a - $b';
     } else {
-      answer = (a % 12 + 2) * (b % 9 + 2);
+      final m1 = a % 12 + 2;
+      final m2 = b % 9 + 2;
+      answer = m1 * m2;
+      expr = '$m1 × $m2';
     }
-    expr = op == '×' ? '${a % 12 + 2} × ${b % 9 + 2}' : '$a $op $b';
     final set = <int>{answer};
     while (set.length < 4) {
       set.add(answer + rnd.nextInt(11) - 5);
@@ -520,12 +543,15 @@ class _QuickMathGameState extends State<QuickMathGame> {
   Future<void> _pick(int v) async {
     if (v == answer) {
       score += 10;
-      await widget.state.claimReward('math_$qNum', 5);
+      earnedSession += 5;
+      feedback = 'إجابة صحيحة! +5 🪙 أضيفت لرصيدك';
+      await widget.state.advanceMathAndReward(true);
     } else {
       score -= 5;
+      feedback = 'خطأ! -5 نقاط (لا تخصم العملات)';
+      await widget.state.advanceMathAndReward(false);
     }
-    qNum++;
-    _nextQ();
+    if (mounted) _nextQ();
   }
 
   @override
@@ -536,6 +562,7 @@ class _QuickMathGameState extends State<QuickMathGame> {
 
   @override
   Widget build(BuildContext context) {
+    final qNum = widget.state.mathProgress;
     return GameShell(
       state: widget.state,
       title: 'الحساب السريع - س$qNum',
@@ -543,12 +570,23 @@ class _QuickMathGameState extends State<QuickMathGame> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text('النقاط: $score  |  الوقت: $timeLeft ث', style: TextStyle(fontSize: 18, color: timeLeft <= 3 ? kRed : kGold, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 22),
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 40),
-            decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(18)),
-            child: Text('$expr = ?', style: const TextStyle(fontSize: 34, fontWeight: FontWeight.bold)),
+          Text(
+            'نقاط الجولة: $score  |  العملات المكتسبة: +$earnedSession 🪙',
+            style: const TextStyle(fontSize: 15, color: kGold, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'الوقت المتبقي: $timeLeft ث',
+            style: TextStyle(fontSize: 17, color: timeLeft <= 3 ? kRed : Colors.white, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 20),
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 40),
+              decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(18)),
+              child: Text('$expr = ?', style: const TextStyle(fontSize: 34, fontWeight: FontWeight.bold)),
+            ),
           ),
           const SizedBox(height: 24),
           Wrap(
@@ -565,13 +603,18 @@ class _QuickMathGameState extends State<QuickMathGame> {
               ),
             )).toList(),
           ),
+          const SizedBox(height: 16),
+          Text(
+            feedback,
+            style: TextStyle(color: feedback.contains('صحيحة') ? kGreen : kRed, fontWeight: FontWeight.bold, fontSize: 15),
+          ),
         ],
       ),
     );
   }
 }
 
-// 4. Full 9x9 Sudoku for Adults
+// 4. Full 9x9 Sudoku — strictly LTR grid & keypad so 3x3 borders align perfectly!
 class Sudoku9x9Game extends StatefulWidget {
   final GameState state;
   const Sudoku9x9Game({super.key, required this.state});
@@ -670,62 +713,80 @@ class _Sudoku9x9GameState extends State<Sudoku9x9Game> {
       state: widget.state,
       title: 'سودوكو 9×9 - م$level',
       seconds: seconds,
-      child: Column(
-        children: [
-          AspectRatio(
-            aspectRatio: 1,
-            child: GridView.builder(
-              itemCount: 81,
-              physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 9),
-              itemBuilder: (_, idx) {
-                final r = idx ~/ 9, c = idx % 9;
-                final v = board[r][c];
-                final isSel = selR == r && selC == c;
-                final wrong = !fixed[r][c] && v != 0 && v != baseSol[r][c];
-                return GestureDetector(
-                  onTap: () => fixed[r][c] ? null : setState(() { selR = r; selC = c; }),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Column(
+          children: [
+            Expanded(
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: 1,
                   child: Container(
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: isSel ? kGold : (fixed[r][c] ? kCard : kBg),
-                      border: Border(
-                        top: BorderSide(color: r % 3 == 0 ? kGold : Colors.white24, width: r % 3 == 0 ? 1.8 : 0.5),
-                        left: BorderSide(color: c % 3 == 0 ? kGold : Colors.white24, width: c % 3 == 0 ? 1.8 : 0.5),
-                        right: BorderSide(color: c == 8 ? kGold : Colors.white24, width: c == 8 ? 1.8 : 0.5),
-                        bottom: BorderSide(color: r == 8 ? kGold : Colors.white24, width: r == 8 ? 1.8 : 0.5),
-                      ),
-                    ),
-                    child: Text(
-                      v == 0 ? '' : '$v',
-                      style: TextStyle(
-                        fontWeight: fixed[r][c] ? FontWeight.bold : FontWeight.normal,
-                        color: isSel ? Colors.black : (wrong ? kRed : (fixed[r][c] ? Colors.white : kGreen)),
-                      ),
+                    decoration: BoxDecoration(border: Border.all(color: kGold, width: 2.5)),
+                    child: GridView.builder(
+                      itemCount: 81,
+                      physics: const NeverScrollableScrollPhysics(),
+                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 9),
+                      itemBuilder: (_, idx) {
+                        final r = idx ~/ 9, c = idx % 9;
+                        final v = board[r][c];
+                        final isSel = selR == r && selC == c;
+                        final wrong = !fixed[r][c] && v != 0 && v != baseSol[r][c];
+                        return GestureDetector(
+                          onTap: () => fixed[r][c] ? null : setState(() { selR = r; selC = c; }),
+                          child: Container(
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: isSel ? kGold : (fixed[r][c] ? kCard : kBg),
+                              border: Border(
+                                top: BorderSide(color: r % 3 == 0 ? kGold : Colors.white24, width: r % 3 == 0 ? 1.8 : 0.5),
+                                left: BorderSide(color: c % 3 == 0 ? kGold : Colors.white24, width: c % 3 == 0 ? 1.8 : 0.5),
+                                right: BorderSide(color: c == 8 ? kGold : Colors.white24, width: c == 8 ? 1.8 : 0.5),
+                                bottom: BorderSide(color: r == 8 ? kGold : Colors.white24, width: r == 8 ? 1.8 : 0.5),
+                              ),
+                            ),
+                            child: Text(
+                              v == 0 ? '' : '$v',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: fixed[r][c] ? FontWeight.bold : FontWeight.normal,
+                                color: isSel ? Colors.black : (wrong ? kRed : (fixed[r][c] ? Colors.white : kGreen)),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ),
-                );
-              },
+                ),
+              ),
             ),
-          ),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            alignment: WrapAlignment.center,
-            children: List.generate(9, (i) => ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: kCard, minimumSize: const Size(42, 42), padding: EdgeInsets.zero),
-              onPressed: () => _setNum(i + 1),
-              child: Text('${i + 1}', style: const TextStyle(fontSize: 18)),
-            )),
-          ),
-        ],
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: List.generate(9, (i) => ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: kCard,
+                  foregroundColor: kGold,
+                  shape: const CircleBorder(),
+                  minimumSize: const Size(48, 48),
+                  padding: EdgeInsets.zero,
+                ),
+                onPressed: () => _setNum(i + 1),
+                child: Text('${i + 1}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+              )),
+            ),
+            const SizedBox(height: 10),
+          ],
+        ),
       ),
     );
   }
 }
 
-// 5. Memory Match (locked when round completes)
+// 5. Memory Match — progresses to next level & adds more pairs each level!
 class MemoryGame extends StatefulWidget {
   final GameState state;
   const MemoryGame({super.key, required this.state});
@@ -734,8 +795,13 @@ class MemoryGame extends StatefulWidget {
 }
 
 class _MemoryGameState extends State<MemoryGame> {
-  final icons = ['🌟', '🔥', '🍀', '💎', '🎯', '🚀'];
+  static const allIcons = [
+    '🌟', '🔥', '🍀', '💎', '🎯', '🚀',
+    '🌙', '⚡', '🎵', '🏆', '🌍', '👑',
+  ];
+  int level = 1;
   late List<String> cards;
+  late int cols;
   final Set<int> matched = {};
   final List<int> open = [];
   bool busy = false;
@@ -746,14 +812,17 @@ class _MemoryGameState extends State<MemoryGame> {
   @override
   void initState() {
     super.initState();
-    _reset();
+    _initLevel();
     timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!finished && mounted) setState(() => seconds++);
     });
   }
 
-  void _reset() {
-    cards = [...icons, ...icons]..shuffle();
+  void _initLevel() {
+    final pairCount = min(allIcons.length, 3 + level); // m1=4 pairs, m2=5, m3=6 ... up to 12 pairs (24 cards)
+    cols = pairCount <= 6 ? 3 : 4;
+    final picked = allIcons.take(pairCount).toList();
+    cards = [...picked, ...picked]..shuffle(Random(level * 13));
     matched.clear();
     open.clear();
     busy = false;
@@ -771,13 +840,35 @@ class _MemoryGameState extends State<MemoryGame> {
         matched.addAll(open);
         open.clear();
         busy = false;
+        setState(() {});
         if (matched.length == cards.length) {
           finished = true;
-          await widget.state.claimReward('mem_1', 5);
+          final reward = level > 5 ? 8 : 5;
+          final wonNew = await widget.state.claimReward('mem_$level', reward);
+          if (!mounted) return;
+          showDialog(
+            context: context,
+            barrierDismissible: false,
+            builder: (ctx) => AlertDialog(
+              backgroundColor: kCard,
+              title: Text('ممتاز! أنهيت المستوى $level 🎉'),
+              content: Text(wonNew ? 'ربحت +$reward 🪙 — المستوى القادم فيه أشكال أكثر!' : 'انتقل للمستوى القادم بأشكال أكثر!'),
+              actions: [
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: kGreen, foregroundColor: Colors.black),
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    setState(() => level++);
+                    _initLevel();
+                  },
+                  child: const Text('المستوى التالي'),
+                ),
+              ],
+            ),
+          );
         }
-        setState(() {});
       } else {
-        await Future.delayed(const Duration(milliseconds: 650));
+        await Future.delayed(const Duration(milliseconds: 600));
         if (!mounted) return;
         setState(() { open.clear(); busy = false; });
       }
@@ -794,47 +885,32 @@ class _MemoryGameState extends State<MemoryGame> {
   Widget build(BuildContext context) {
     return GameShell(
       state: widget.state,
-      title: 'لعبة الذاكرة',
+      title: 'الذاكرة - م$level (${cards.length ~/ 2} أزواج)',
       seconds: seconds,
-      child: Column(
-        children: [
-          Expanded(
-            child: GridView.builder(
-              itemCount: cards.length,
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 10, mainAxisSpacing: 10),
-              itemBuilder: (_, i) {
-                final show = matched.contains(i) || open.contains(i);
-                return GestureDetector(
-                  onTap: () => _tap(i),
-                  child: Container(
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: show ? kCard : kGold,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Text(show ? cards[i] : '؟', style: const TextStyle(fontSize: 32, color: Colors.black)),
-                  ),
-                );
-              },
+      child: GridView.builder(
+        itemCount: cards.length,
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: cols, crossAxisSpacing: 10, mainAxisSpacing: 10),
+        itemBuilder: (_, i) {
+          final show = matched.contains(i) || open.contains(i);
+          return GestureDetector(
+            onTap: () => _tap(i),
+            child: Container(
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: show ? kCard : kGold,
+                borderRadius: BorderRadius.circular(14),
+                border: matched.contains(i) ? Border.all(color: kGreen, width: 2) : null,
+              ),
+              child: Text(show ? cards[i] : '؟', style: const TextStyle(fontSize: 30, color: Colors.black)),
             ),
-          ),
-          if (finished)
-            ElevatedButton(onPressed: _reset, child: const Text('جولة جديدة (+5 🪙 صرفت)')),
-        ],
+          );
+        },
       ),
     );
   }
 }
 
-// 6. Trivia / Crossword Q&A
-class TriviaGame extends StatelessWidget {
-  final GameState state;
-  const TriviaGame({super.key, required this.state});
-  @override
-  Widget build(BuildContext context) => WordGuessGame(state: state);
-}
-
-// 7. Word Wheel
+// 6. Word Wheel
 class WordWheelGame extends StatefulWidget {
   final GameState state;
   const WordWheelGame({super.key, required this.state});
@@ -900,7 +976,7 @@ class _WordWheelGameState extends State<WordWheelGame> {
   }
 }
 
-// 8. Word Search + Riddle
+// 7. Word Search + 20 Progressive Riddles!
 class WordSearchGame extends StatefulWidget {
   final GameState state;
   const WordSearchGame({super.key, required this.state});
@@ -909,49 +985,115 @@ class WordSearchGame extends StatefulWidget {
 }
 
 class _WordSearchGameState extends State<WordSearchGame> {
+  static const riddles = [
+    ('كوكب نعيش عليه ويدور حول الشمس', 'الارض', 'ارض'),
+    ('سائل شفاف لا حياة بدونه', 'الماء', 'ماء'),
+    ('حشرة صغيرة تصنع العسل', 'نحلة', 'النحلة'),
+    ('حيوان يلقب بسفينة الصحراء', 'جمل', 'الجمل'),
+    ('مجموع الأوراق المكتوبة بين دفتين', 'كتاب', 'الكتاب'),
+    ('عضو يضخ الدم في جسم الإنسان', 'القلب', 'قلب'),
+    ('الفصل الذي تتساقط فيه أوراق الشجر', 'خريف', 'الخريف'),
+    ('أصلب الأحجار الكريمة وأغلاها', 'الماس', 'ماس'),
+    ('العاصمة الإدارية للمملكة المغربية', 'الرباط', 'رباط'),
+    ('شجرة مباركة يستخرج منها الزيت', 'زيتون', 'الزيتون'),
+    ('الصلاة التي تؤدى عند غروب الشمس', 'المغرب', 'مغرب'),
+    ('طائر جميل يرمز للسلام', 'يمامة', 'اليمامة'),
+    ('مدينة مغربية تلقب بعروس الشمال', 'طنجة', 'طنجة'),
+    ('أكبر كواكب المجموعة الشمسية حجماً', 'المشتري', 'مشتري'),
+    ('أطول نهر في قارة أفريقيا والعالم', 'النيل', 'نيل'),
+    ('مشروب مغربي تقليدي بالنعناع', 'اتاي', 'أتاي'),
+    ('المدينة المغربية الزرقاء في جبال الريف', 'شفشاون', 'شفشاون'),
+    ('أغلى أنواع التوابل في العالم ويزرع بتالوين', 'الزعفران', 'زعفران'),
+    ('أعلى قمة جبلية في المغرب وشمال أفريقيا', 'توبقال', 'جبل توبقال'),
+    ('أقدم جامعة مستمرة في العالم بمدينة فاس', 'القرويين', 'قرويين'),
+  ];
+
+  int idx = 0;
+  int seconds = 0;
   final ctrl = TextEditingController();
   bool finished = false;
   String msg = '';
+  Timer? timer;
+
+  @override
+  void initState() {
+    super.initState();
+    timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!finished && mounted) setState(() => seconds++);
+    });
+  }
+
+  String _norm(String s) => s.trim().replaceAll('أ', 'ا').replaceAll('إ', 'ا').replaceAll('آ', 'ا').replaceAll('ة', 'ه').replaceAll(' ', '');
 
   Future<void> _submit() async {
     if (finished) return;
-    if (ctrl.text.trim() == 'الارض' || ctrl.text.trim() == 'الأرض') {
+    final input = _norm(ctrl.text);
+    final a1 = _norm(riddles[idx].$2);
+    final a2 = _norm(riddles[idx].$3);
+    if (input == a1 || input == a2) {
       finished = true;
-      await widget.state.claimReward('ws_1', 5);
-      setState(() => msg = 'ممتاز! ربحت +5 🪙');
+      final reward = idx >= 12 ? 8 : 5;
+      final wonNew = await widget.state.claimReward('ws_$idx', reward);
+      setState(() => msg = wonNew ? 'صحيح! ربحت +$reward 🪙' : 'صحيح!');
+      await Future.delayed(const Duration(milliseconds: 700));
+      if (!mounted) return;
+      if (idx + 1 < riddles.length) {
+        setState(() {
+          idx++;
+          ctrl.clear();
+          finished = false;
+          msg = '';
+        });
+      } else {
+        setState(() => msg = 'أكملت جميع الألغاز العشرين! 🎉');
+      }
     } else {
-      setState(() => msg = 'حاول مرة أخرى!');
+      setState(() => msg = 'حاول مرة أخرى! (لا يتم خصم العملات)');
     }
   }
 
   @override
+  void dispose() {
+    timer?.cancel();
+    ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final r = riddles[idx];
     return GameShell(
       state: widget.state,
-      title: 'الكلمات الضائعة واللغز',
-      seconds: 0,
+      title: 'الكلمات الضائعة (${idx + 1}/${riddles.length})',
+      seconds: seconds,
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Text('اللغز السري: كوكب نعيش عليه ويدور حول الشمس', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(16)),
+            child: Text('اللغز السري ${idx + 1}:\n${r.$1}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          ),
           const SizedBox(height: 20),
           TextField(
             controller: ctrl,
             enabled: !finished,
             textAlign: TextAlign.center,
+            onSubmitted: (_) => _submit(),
             decoration: const InputDecoration(hintText: 'اكتب الإجابة هنا...', border: OutlineInputBorder()),
           ),
           const SizedBox(height: 16),
           ElevatedButton(onPressed: finished ? null : _submit, child: const Text('تأكيد الإجابة')),
           const SizedBox(height: 12),
-          Text(msg, style: const TextStyle(color: kGreen, fontSize: 16)),
+          Text(msg, style: TextStyle(color: msg.contains('صحيح') || msg.contains('أكملت') ? kGreen : kRed, fontSize: 16, fontWeight: FontWeight.bold)),
         ],
       ),
     );
   }
 }
 
-// 9. Game 2048 Starter
+// 8. Game 2048 Starter
 class Game2048 extends StatefulWidget {
   final GameState state;
   const Game2048({super.key, required this.state});
@@ -1026,29 +1168,32 @@ class _Game2048State extends State<Game2048> {
       state: widget.state,
       title: 'تحدي 2048 (الهدف 64)',
       seconds: 0,
-      child: Column(
-        children: [
-          Expanded(
-            child: GridView.builder(
-              itemCount: 16,
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, crossAxisSpacing: 8, mainAxisSpacing: 8),
-              itemBuilder: (_, i) => Container(
-                alignment: Alignment.center,
-                decoration: BoxDecoration(color: grid[i] == 0 ? kBg : kCard, borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.white12)),
-                child: Text(grid[i] == 0 ? '' : '${grid[i]}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: kGold)),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Column(
+          children: [
+            Expanded(
+              child: GridView.builder(
+                itemCount: 16,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, crossAxisSpacing: 8, mainAxisSpacing: 8),
+                itemBuilder: (_, i) => Container(
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: grid[i] == 0 ? kBg : kCard, borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.white12)),
+                  child: Text(grid[i] == 0 ? '' : '${grid[i]}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: kGold)),
+                ),
               ),
             ),
-          ),
-          Wrap(
-            spacing: 8,
-            children: [
-              ElevatedButton(onPressed: () => _move('U'), child: const Text('↑')),
-              ElevatedButton(onPressed: () => _move('D'), child: const Text('↓')),
-              ElevatedButton(onPressed: () => _move('R'), child: const Text('→')),
-              ElevatedButton(onPressed: () => _move('L'), child: const Text('←')),
-            ],
-          ),
-        ],
+            Wrap(
+              spacing: 8,
+              children: [
+                ElevatedButton(onPressed: () => _move('U'), child: const Text('↑')),
+                ElevatedButton(onPressed: () => _move('D'), child: const Text('↓')),
+                ElevatedButton(onPressed: () => _move('L'), child: const Text('←')),
+                ElevatedButton(onPressed: () => _move('R'), child: const Text('→')),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
